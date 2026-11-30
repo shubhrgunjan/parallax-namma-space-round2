@@ -1,0 +1,96 @@
+#!/bin/bash
+# parallax — run the Parallax server on the AGX Thor (dashboard + viewer + GPU pipeline on one port).
+#
+#   parallax start      start in the background (survives logout)
+#   parallax stop       stop it
+#   parallax restart
+#   parallax status     running? + GPU + links
+#   parallax logs       follow the server log
+#   parallax url        print the links to open from any device
+#   parallax funnel on|off|status   publish the server on the internet over Tailscale Funnel (the public site's backend)
+set -e
+CODE=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+ROOT=${PARALLAX_HOME:-$HOME/parallax}
+# Installs made before the rename live in ~/parallax: keep using one until ~/parallax exists
+[ -z "$PARALLAX_HOME" ] && [ ! -d "$ROOT" ] && [ -d "$HOME/namma" ] && ROOT=$HOME/namma
+LOG=$ROOT/server.log
+mkdir -p "$ROOT"
+
+# Per-account port, so teammates sharing one Thor don't collide: first free port from 8765, remembered.
+PORT_FILE=$ROOT/port
+port_free() { ! (echo > "/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+if [ -n "$PARALLAX_PORT" ]; then
+  PORT=$PARALLAX_PORT; echo "$PORT" > "$PORT_FILE"
+elif [ -s "$PORT_FILE" ]; then
+  PORT=$(cat "$PORT_FILE")
+else
+  PORT=8765
+  while ! port_free $PORT && [ $PORT -lt 8865 ]; do PORT=$((PORT + 1)); done
+  echo "$PORT" > "$PORT_FILE"
+fi
+
+# Per-account secret for uploads/edits; readable only by you
+TOKEN_FILE=$ROOT/token
+if [ ! -s "$TOKEN_FILE" ]; then
+  (umask 077; python3 -c "import secrets;print(secrets.token_urlsafe(16))" > "$TOKEN_FILE")
+fi
+TOKEN=$(cat "$TOKEN_FILE")
+
+pid() { pgrep -u "$USER" -f "^python -m uvicorn server.app:app --host 0.0.0.0 --port $PORT" || true; }
+
+urls() {
+  # Prefer the Tailscale machine name (it can differ from the system hostname)
+  host=${PARALLAX_HOST:-$(tailscale status --json 2>/dev/null | python3 -c \
+    "import json,sys; print(json.load(sys.stdin)['Self']['DNSName'].split('.')[0])" 2>/dev/null || hostname)}
+  ts=$(tailscale ip -4 2>/dev/null | head -1 || true)
+  echo "Open from any device on your Tailscale network:"
+  echo "  http://${host}:${PORT}/?token=${TOKEN}"
+  [ -n "$ts" ] && echo "  http://${ts}:${PORT}/?token=${TOKEN}"
+  echo "Or tunnel over SSH from any machine, then open http://localhost:${PORT}/?token=${TOKEN}"
+  echo "  ssh -N -L ${PORT}:localhost:${PORT} ${USER}@${host}"
+  echo "To use this Thor as the GPU worker of a laptop server: Worker URL http://${host}:${PORT}  Token ${TOKEN}"
+}
+
+case "${1:-status}" in
+  start)
+    if [ -n "$(pid)" ]; then echo "already running (pid $(pid))"; urls; exit 0; fi
+    if ! port_free "$PORT"; then
+      echo "❌ port $PORT is used by another program/user — run: PARALLAX_PORT=<free port> parallax start"; exit 1
+    fi
+    cat > "$ROOT/run_server.sh" <<EOF
+#!/bin/bash
+source $ROOT/activate.sh
+cd $CODE
+export NAMMA_TOKEN=$TOKEN NAMMA_SPACES_DIR=$ROOT/spaces NAMMA_WORK_DIR=$ROOT/work MAX_JOBS=12
+exec python -m uvicorn server.app:app --host 0.0.0.0 --port $PORT
+EOF
+    chmod 700 "$ROOT/run_server.sh"   # contains the token
+    (setsid nohup "$ROOT/run_server.sh" > "$LOG" 2>&1 < /dev/null &)
+    for _ in $(seq 30); do sleep 1; curl -sf "localhost:$PORT/api/health" > /dev/null && break; done
+    if curl -sf "localhost:$PORT/api/health" > /dev/null; then echo "✅ Parallax running on port $PORT"; urls
+    else echo "❌ did not start — see $LOG"; tail -20 "$LOG"; exit 1; fi ;;
+  stop)
+    p=$(pid); [ -n "$p" ] && kill $p && echo "stopped" || echo "not running" ;;
+  restart) "$0" stop; sleep 2; "$0" start ;;
+  status)
+    p=$(pid)
+    if [ -n "$p" ]; then echo "✅ running (pid $p)"; curl -s "localhost:$PORT/api/health"; echo; urls
+    else echo "⏹  not running — 'parallax start'"; fi
+    nvidia-smi --query-gpu=name,utilization.gpu --format=csv,noheader 2>/dev/null || true ;;
+  logs) tail -f "$LOG" ;;
+  url) urls ;;
+  funnel)
+    # Public HTTPS on port FUNNEL_PORT (443/8443/10000 are allowed; 443 may already carry another service), proxied
+    # to this server. Writes still need the token; the public site names this address in its config.json.
+    FP=${FUNNEL_PORT:-8443}
+    case "${2:-status}" in
+      on) # it waits (forever) when the tailnet policy doesn't allow Funnel on this node: show why instead
+          out=$(timeout 20 tailscale funnel --bg --https="$FP" "http://127.0.0.1:$PORT" 2>&1 || true)
+          if tailscale funnel status 2>/dev/null | grep -q ":$FP"; then
+            echo "✅ public: $(tailscale status --json | python3 -c "import json,sys; print('https://'+json.load(sys.stdin)['Self']['DNSName'].rstrip('.'))"):$FP"
+          else echo "❌ funnel not on:"; echo "$out"; exit 1; fi ;;
+      off) tailscale funnel --https="$FP" off && echo "funnel on :$FP off" ;;
+      *) tailscale funnel status ;;
+    esac ;;
+  *) sed -n 2,11p "$0"; exit 1 ;;
+esac

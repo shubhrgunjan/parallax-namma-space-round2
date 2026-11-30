@@ -1,0 +1,375 @@
+[
+ {
+  "id": "meeting-a",
+  "name": "Meeting Room A",
+  "category": "room",
+  "tags": [
+   "conference",
+   "boardroom"
+  ],
+  "position": [
+   -2.503,
+   0.0,
+   4.002
+  ],
+  "zone": {
+   "type": "polygon",
+   "points": [
+    [
+     -4.505,
+     6.004
+    ],
+    [
+     -4.505,
+     2.0
+    ],
+    [
+     -0.501,
+     2.0
+    ],
+    [
+     -0.501,
+     6.004
+    ]
+   ]
+  }
+ },
+ {
+  "id": "meeting-b",
+  "name": "Meeting Room B",
+  "category": "room",
+  "tags": [
+   "conference",
+   "huddle"
+  ],
+  "position": [
+   -2.503,
+   0.0,
+   -0.002
+  ],
+  "zone": {
+   "type": "polygon",
+   "points": [
+    [
+     -4.505,
+     2.0
+    ],
+    [
+     -4.505,
+     -2.004
+    ],
+    [
+     -0.501,
+     -2.004
+    ],
+    [
+     -0.501,
+     2.0
+    ]
+   ]
+  }
+ },
+ {
+  "id": "pantry",
+  "name": "Pantry",
+  "category": "room",
+  "tags": [
+   "kitchen",
+   "coffee",
+   "water"
+  ],
+  "position": [
+   -2.502,
+   0.0,
+   -4.006
+  ],
+  "zone": {
+   "type": "polygon",
+   "points": [
+    [
+     -4.505,
+     -2.004
+    ],
+    [
+     -4.504,
+     -6.008
+    ],
+    [
+     -0.5,
+     -6.008
+    ],
+    [
+     -0.501,
+     -2.004
+    ]
+   ]
+  }
+ },
+ {
+  "id": "reception",
+  "name": "Reception",
+  "category": "room",
+  "tags": [
+   "lobby",
+   "front desk",
+   "entrance"
+  ],
+  "position": [
+   2.002,
+   0.0,
+   3.752
+  ],
+  "zone": {
+   "type": "polygon",
+   "points": [
+    [
+     -0.501,
+     6.004
+    ],
+    [
+     -0.501,
+     1.5
+    ],
+    [
+     4.504,
+     1.5
+    ],
+    [
+     4.504,
+     6.005
+    ]
+   ]
+  }
+ },
+ {
+  "id": "lounge",
+  "name": "Lounge",
+  "category": "room",
+  "tags": [
+   "sofa",
+   "break area",
+   "relax"
+  ],
+  "position": [
+   2.002,
+   0.0,
+   -4.256
+  ],
+  "zone": {
+   "type": "polygon",
+   "points": [
+    [
+     -0.501,
+     -2.504
+    ],
+    [
+     -0.5,
+     -6.008
+    ],
+    [
+     4.505,
+     -6.007
+    ],
+    [
+     4.504,
+     -2.504
+    ]
+   ]
+  }
+ },
+ {
+  "id": "corridor",
+  "name": "Corridor",
+  "category": "room",
+  "tags": [
+   "hallway"
+  ],
+  "position": [
+   2.002,
+   0.0,
+   -0.502
+  ],
+  "zone": {
+   "type": "polygon",
+   "points": [
+    [
+     -0.501,
+     1.5
+    ],
+    [
+     -0.501,
+     -2.504
+    ],
+    [
+     4.504,
+     -2.504
+    ],
+    [
+     4.504,
+     1.5
+    ]
+   ]
+  }
+ },
+ {
+  "id": "reception-desk",
+  "name": "Reception desk",
+  "category": "item",
+  "tags": [
+   "front desk",
+   "check-in"
+  ],
+  "position": [
+   2.702,
+   -0.0,
+   3.802
+  ],
+  "zone": {
+   "type": "circle",
+   "radius": 1.46
+  }
+ },
+ {
+  "id": "meeting-table-a",
+  "name": "Meeting table A",
+  "category": "item",
+  "tags": [
+   "table"
+  ],
+  "position": [
+   -2.603,
+   0.0,
+   4.002
+  ],
+  "zone": {
+   "type": "circle",
+   "radius": 1.2
+  }
+ },
+ {
+  "id": "meeting-table-b",
+  "name": "Meeting table B",
+  "category": "item",
+  "tags": [
+   "table"
+  ],
+  "position": [
+   -2.603,
+   -0.0,
+   -0.102
+  ],
+  "zone": {
+   "type": "circle",
+   "radius": 1.26
+  }
+ },
+ {
+  "id": "3-seater-sofa",
+  "name": "3-seater sofa",
+  "category": "item",
+  "tags": [
+   "sofa",
+   "couch",
+   "seating"
+  ],
+  "position": [
+   3.804,
+   -0.001,
+   -4.406
+  ],
+  "zone": {
+   "type": "circle",
+   "radius": 1.46
+  }
+ },
+ {
+  "id": "2-seater-sofa",
+  "name": "2-seater sofa",
+  "category": "item",
+  "tags": [
+   "sofa",
+   "couch",
+   "seating"
+  ],
+  "position": [
+   1.501,
+   -0.0,
+   -5.507
+  ],
+  "zone": {
+   "type": "circle",
+   "radius": 1.09
+  }
+ },
+ {
+  "id": "coffee-table",
+  "name": "Coffee table",
+  "category": "item",
+  "tags": [
+   "table"
+  ],
+  "position": [
+   1.952,
+   -0.0,
+   -4.306
+  ],
+  "zone": {
+   "type": "circle",
+   "radius": 0.87
+  }
+ },
+ {
+  "id": "pantry-counter",
+  "name": "Pantry counter",
+  "category": "item",
+  "tags": [
+   "kitchen",
+   "counter",
+   "coffee machine"
+  ],
+  "position": [
+   -2.553,
+   -0.0,
+   -5.357
+  ],
+  "zone": {
+   "type": "circle",
+   "radius": 2.13
+  }
+ },
+ {
+  "id": "bookshelf",
+  "name": "Bookshelf",
+  "category": "item",
+  "tags": [
+   "books",
+   "library"
+  ],
+  "position": [
+   4.204,
+   -0.0,
+   0.599
+  ],
+  "zone": {
+   "type": "circle",
+   "radius": 1.22
+  }
+ },
+ {
+  "id": "plant",
+  "name": "Plant",
+  "category": "item",
+  "tags": [
+   "decor"
+  ],
+  "position": [
+   0.2,
+   -0.0,
+   -1.603
+  ],
+  "zone": {
+   "type": "circle",
+   "radius": 0.48
+  }
+ }
+]

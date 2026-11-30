@@ -1,0 +1,7 @@
+/* engine/app.css names its fonts; point them at the self-hosted next/font families. */
+:root {
+  --font: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+/* the server-rendered markup sits in one wrapper; take it out of layout so body > children styles still apply */
+.engine-root { display: contents; }
