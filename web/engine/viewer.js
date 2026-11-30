@@ -59,9 +59,27 @@ function toast(msg, ms = 2600) {
   toastTimer = setTimeout(() => t.classList.remove("show"), ms);
 }
 function setLoading(frac, text) {
-  $("load-bar").style.width = `${Math.round(frac * 100)}%`;
+  $("loading").classList.toggle("preparing", frac === null);
+  if (frac !== null) $("load-bar").style.width = `${Math.round(frac * 100)}%`;
   if (text) $("load-text").textContent = text;
 }
+let loadingClock;
+function startLoadingClock() {
+  const started = performance.now();
+  const elapsed = $("load-time");
+  elapsed.hidden = false;
+  loadingClock = setInterval(() => {
+    elapsed.textContent = `${Math.floor((performance.now() - started) / 1000)} seconds elapsed`;
+  }, 1000);
+}
+function withLoadDeadline(promise, milliseconds, message) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), milliseconds);
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
 async function fetchJson(url) {
   const r = await fetch(url, { cache: "no-cache" });
   if (!r.ok) throw new Error(`${r.status} ${r.statusText} — ${url}`);
@@ -253,17 +271,27 @@ async function main() {
     $("hud-back").href = "/";
     $("hud-back").target = "_top";
   }
-  await api.init();
   setLoading(0.03, "Loading space");
   let manifest;
   try { manifest = await fetchJson(manifestUrl); }
   catch (e) {
+    await api.init();
     if (params.get("src") || !api.online || !backend("/").startsWith("http")) throw e;
     manifestUrl = backend(`/scenes/${encodeURIComponent(sceneId)}/scene.json`);
     baseUrl = new URL(".", manifestUrl).href;
     manifest = await fetchJson(manifestUrl);
   }
-  if (!params.has("render") && manifest.preferredRenderer === "thor"
+  const standalone = manifest.standalone === true;
+  if (standalone) {
+    remote = false;
+    startLoadingClock();
+    document.body.classList.add("standalone-viewer");
+    $("hud-places").hidden = false;
+    $("hud-map").hidden = false;
+    $("btn-edit").hidden = true;
+    $("tab-objects").hidden = true;
+  } else if (!api.online) await api.init();
+  if (!standalone && !params.has("render") && manifest.preferredRenderer === "thor"
       && (manifest.renderEndpoint || api.health?.capabilities?.remoteRender)) remote = true;
   document.title = `${manifest.name} · Parallax`;
   $("venue-name").textContent = manifest.name;
@@ -278,7 +306,7 @@ async function main() {
   ]);
   const grid = new NavGrid(navData);
   const serverPois = api.online && info && !info.sample && !params.get("src");
-  const store = new PoiStore(sceneId, publishedPois, { local: !serverPois });
+  const store = new PoiStore(sceneId, publishedPois, { local: !standalone && !serverPois });
   // the plan's measured floor first: the server's figure is the walkable floor for spaces without a plan
   const floorArea = manifest.room?.floor_area;
   const area = floorArea ? Math.round(floorArea * 10) / 10 : info?.area;
@@ -330,8 +358,9 @@ async function main() {
   const scene = new THREE.Scene();
   scene.background = remote ? null : new THREE.Color("#c8ccd2");
   const camera = new THREE.PerspectiveCamera(manifest.fov || 60, window.innerWidth / window.innerHeight, manifest.nearPlane || 0.05, 400);
-  let splat = null, stream = null, localReady = null, meshReady = null, composer = null, rig = null, ao = null;
+  let splat = null, spark = null, stream = null, localReady = null, meshReady = null, composer = null, rig = null, ao = null;
   let localDirty = true, lastRenderKey = "", safetyFallback = false;
+  let firstLocalFrame = !standalone;
   // published models are meshopt + WebP compressed (scripts/export_static.py: ~7x smaller, 61 -> 8 MB for a home)
   const loadGlb = (prepare) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL(manifest.mesh, baseUrl).href, (e) => {
     if (e.total) setLoading(0.1 + 0.85 * (e.loaded / e.total), `Loading the 3D scene · ${(e.loaded / 1e6).toFixed(1)} MB`);
@@ -418,18 +447,34 @@ async function main() {
     renderer.setPixelRatio(lightweight ? Math.min(window.devicePixelRatio || 1, 1, 1024 / window.innerWidth)
       : Math.min(window.devicePixelRatio || 1, 1.5));
     const antialiased = manifest.rasterizeMode === "antialiased";
-    scene.add(new SparkRenderer({ renderer, maxPixelRadius: 128, enableLod: true,
+    spark = new SparkRenderer({ renderer, maxPixelRadius: 128, enableLod: true,
       ...(antialiased && { preBlurAmount: 0, blurAmount: 0.3 }),
       lodSplatCount: lightweight ? (isPhone() ? 250_000 : 500_000)
         : (isPhone() ? 1_000_000 : Math.min(manifest.pipeline?.splats || 2_500_000, 4_000_000)),
-      onDirty: () => { localDirty = true; } }));
-    setLoading(0.08, "Streaming the 3D model");
+      onDirty: () => { localDirty = true; } });
+    scene.add(spark);
+    if (standalone) {
+      $("render-detail").hidden = false;
+      $("set-render-detail").value = settings.renderDetail === "high" ? "high" : "balanced";
+      applyRenderDetail();
+    }
+    const bytes = manifest.fallbackEncoding?.bytes;
+    const formatMB = (amount) => `${(amount / 1e6).toFixed(1)} MB`;
+    setLoading(0, bytes ? `Downloading the 3D model · 0 / ${formatMB(bytes)}` : "Downloading the 3D model");
+    let reportingDownload = true;
     splat = new SplatMesh({
       url: new URL(manifest.splat, baseUrl).href,
       lod: true,
-      onProgress: (e) => { if (e.total) setLoading(0.1 + 0.75 * (e.loaded / e.total), e.loaded >= e.total
-        ? "Preparing local level of detail · download complete"
-        : `Streaming the 3D model · ${(e.loaded / 1e6).toFixed(1)} / ${(e.total / 1e6).toFixed(1)} MB`); },
+      onProgress: (e) => {
+        if (!reportingDownload) return;
+        const total = e.total || bytes;
+        if (!total) return;
+        if (e.loaded >= total) {
+          setLoading(null, "Download complete. Preparing the model on your device.");
+        } else {
+          setLoading(e.loaded / total, `Downloading the 3D model · ${formatMB(e.loaded)} / ${formatMB(total)}`);
+        }
+      },
     });
     if (manifest.splatTransform) {
       splat.matrix.fromArray(manifest.splatTransform.flat()).transpose();
@@ -437,12 +482,34 @@ async function main() {
     }
     scene.add(splat);
     try {
-      await splat.initialized;
+      if (standalone) await withLoadDeadline(splat.initialized, 120_000, "The 3D model did not finish loading");
+      else await splat.initialized;
+      reportingDownload = false;
+      if (standalone) {
+        setLoading(null, "Drawing the first 3D frame on your device.");
+        const deadline = performance.now() + 60_000;
+        while (!firstLocalFrame && performance.now() < deadline) {
+          await new Promise(requestAnimationFrame);
+        }
+        if (!firstLocalFrame) throw new Error("This browser could not draw the 3D scene");
+      }
       window.parent.postMessage({ type: "parallax-renderer", mode: "local", state: "ready" }, location.origin);
     } catch (error) {
+      reportingDownload = false;
       window.parent.postMessage({ type: "parallax-renderer", mode: "local", state: "failed" }, location.origin);
       throw error;
     }
+  }
+
+  function applyRenderDetail() {
+    if (!spark) return;
+    const high = settings.renderDetail === "high";
+    const cap = isPhone() ? (high ? 450_000 : 250_000) : (high ? 1_200_000 : 500_000);
+    const width = high ? 1800 : 1120;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, high ? 1.4 : 1, width / window.innerWidth));
+    spark.lodSplatCount = cap;
+    spark.setDirty();
+    localDirty = true;
   }
   let root = null;   // the loaded GLB scene (mesh spaces)
 
@@ -715,7 +782,11 @@ async function main() {
     scene.add(boxes);
   }
   const here = () => ({ x: controls.position.x, z: controls.position.z });
-  const target = (poi) => ({ name: poi.name, x: poi.position[0], z: poi.position[2] });
+  const target = (poi) => ({
+    name: poi.name,
+    x: poi.approach?.[0] ?? poi.position[0],
+    z: poi.approach?.[1] ?? poi.position[2],
+  });
   const walkPath = (poi) => grid.findPath(here(), target(poi));
   const walkDistance = (poi) => walkPath(poi)?.length;
   const layer = new PoiLayer(scene, grid, { onSelect: (poi) => openPlace(poi) });
@@ -723,8 +794,12 @@ async function main() {
   const minimap = new Minimap($("minimap"), grid, {
     onClick: (x, z) => {
       const poi = layer.poiAt(x, z);
-      if (poi) { openPlace(poi); startRoute(poi); }
-      else if (grid.nearestWalkable(x, z, 1.5)) guide.start({ name: "Dropped pin", x, z });
+      if (poi) { openPlace(poi, { fly: false }); startRoute(poi); }
+      else if (grid.nearestWalkable(x, z, 1.5)) {
+        current = null;
+        layer.select(null);
+        guide.start({ name: "Dropped pin", x, z });
+      }
     },
   });
   minimap.pois = store.items;
@@ -893,6 +968,13 @@ async function main() {
     }));
   }
   const search = $("search");
+  function findPlaces() {
+    setMenu(true);
+    setDrawer(true);
+    show(guide.active ? view : "list");
+    search.focus();
+  }
+  $("hud-places").addEventListener("click", findPlaces);
   search.addEventListener("input", () => { active = 0; if (view !== "list") show("list"); renderList(); });
   search.addEventListener("focus", () => { if (view !== "list" && view !== "editor" && !guide.active) show("list"); });
   search.addEventListener("keydown", (e) => {
@@ -906,18 +988,25 @@ async function main() {
   });
 
   let current = null;
-  function openPlace(poi, { fly = true } = {}) {
+  function openPlace(poi, { fly = !standalone } = {}) {
+    if (guide.active) guide.stop();
     current = poi;
     layer.select(poi);
     $("place-cat").textContent = CATEGORY_LABELS[poi.category]?.replace(/s$/, "") ?? poi.category;
     $("place-cat").style.color = CATEGORY_COLORS[poi.category] ?? "";
     $("place-name").textContent = poi.name;
     $("place-desc").textContent = poi.description || "";
+    const reference = $("place-reference");
+    reference.hidden = !poi.photo;
+    if (poi.photo) {
+      $("place-photo").src = new URL(poi.photo, baseUrl).href;
+      $("place-photo").alt = poi.name + " in the original capture";
+    } else $("place-photo").removeAttribute("src");
     const path = walkPath(poi), d = path?.length;
     $("place-dist").textContent = d != null
-      ? `${distanceLabel(d)} walk · ${formatEta(d)}${path.tight ? " · tight squeeze" : ""}` : "Not reachable on foot from here";
+      ? `${distanceLabel(d)} walk${manifest.units === "reconstruction" ? "" : ` · ${formatEta(d)}`}${path.tight ? " · tight passage" : ""}` : "Not reachable on foot from here";
     $("place-nav").disabled = d == null;
-    if (guide.active) guide.stop();
+    if (standalone) { setMenu(true); setDrawer(true); }
     show("place");
     if (fly) {
       if (viewMode === "orbit") {
@@ -954,10 +1043,11 @@ async function main() {
 
   // Teleport next to a place, facing it ("jump straight to it").
   function jumpTo(poi) {
-    const t = target(poi);
-    let stand = null;
-    if (poi.category === "room") stand = grid.nearestWalkable(t.x, t.z);
-    else {
+    const [x, , z] = poi.position;
+    const t = { x, z };
+    let stand = poi.approach ? grid.nearestWalkable(...poi.approach, grid.cell) : null;
+    if (!stand && poi.category === "room") stand = grid.nearestWalkable(t.x, t.z);
+    else if (!stand) {
       for (const r of [1.4, 2.0, 2.8]) {
         for (let k = 0; k < 24; k++) {
           const a = (k / 24) * Math.PI * 2;
@@ -971,18 +1061,29 @@ async function main() {
       }
     }
     stand ||= grid.nearestWalkable(t.x, t.z) || t;
-    const yaw = poi.category === "room" ? controls.yaw : Math.atan2(-(t.x - stand.x), -(t.z - stand.z));
+    const { yaw, pitch } = facePlace(poi, stand);
     if (controls.mode === "fly") setFly(false);
-    controls.flyTo({ x: stand.x, y: controls.eyeHeight, z: stand.z }, yaw, -0.15, 1.2);
+    controls.flyTo({ x: stand.x, y: controls.eyeHeight, z: stand.z }, yaw, pitch, 1.2);
+  }
+
+  function facePlace(poi, from) {
+    const dx = poi.position[0] - from.x, dz = poi.position[2] - from.z;
+    const range = Math.hypot(dx, dz);
+    return {
+      yaw: poi.category === "room" || range < 0.01 ? controls.yaw : Math.atan2(-dx, -dz),
+      pitch: poi.approach ? Math.atan2(poi.position[1] - controls.eyeHeight, Math.max(0.4, range)) : -0.15,
+    };
   }
 
   // ── directions ──────────────────────────────────────────────────────────────
   const guide = new Guide(scene, grid, controls, {
     toast,
     distanceLabel,
+    showEta: manifest.units !== "reconstruction",
     onStart: (dest, route, steps) => {
       // directions are followed on foot, from where the walker stood (the route's start), not where the camera was
       setViewMode("walk", { quiet: true, at: route.points[0], face: route.points[1] || route.goal });
+      if (standalone) { setMenu(true); setDrawer(true); }
       renderRoute(dest, route, steps); document.body.classList.add("navigating"); $("banner").hidden = false; show("route");
     },
     onReroute: (route, steps) => renderRoute(guide.dest, route, steps),
@@ -990,7 +1091,13 @@ async function main() {
       $("banner").hidden = true;
       document.body.classList.remove("navigating");
       $("route-auto").classList.remove("active");
-      if (reason === "arrived" && current) openPlace(current, { fly: false });
+      if (reason === "arrived" && current) {
+        if (current.approach) {
+          const { yaw, pitch } = facePlace(current, controls.position);
+          controls.flyTo(controls.position, yaw, pitch, 0.4);
+        }
+        openPlace(current, { fly: false });
+      }
       else if (view === "route") show(current ? "place" : "list");
     },
     onAutoWalk: (on) => {
@@ -1009,7 +1116,8 @@ async function main() {
   });
   function renderRoute(dest, route, steps) {
     $("route-to").textContent = dest.name;
-    $("route-summary").innerHTML = `<b>${formatEta(route.length)}</b> &nbsp;(${distanceLabel(route.length)})`;
+    $("route-summary").textContent = manifest.units === "reconstruction" ? distanceLabel(route.length)
+      : `${formatEta(route.length)} · ${distanceLabel(route.length)}`;
     $("route-steps").innerHTML = steps.map((s) =>
       `<li><span class="ic">${STEP_ICONS[s.type] ?? STEP_ICONS.straight}</span><b>${esc(s.text)}</b><small>${s.dist > 0.2 ? `then walk ${distanceLabel(s.dist)}` : "&nbsp;"}</small></li>`).join("");
   }
@@ -1293,14 +1401,22 @@ async function main() {
   }
   document.querySelectorAll("#preset-seg button").forEach((btn) => btn.addEventListener("click", () => { settings.preset = btn.dataset.preset; applySettings(); }));
   $("set-exposure").addEventListener("input", (e) => { settings.exposure = +e.target.value; applySettings(); });
+  $("set-render-detail").addEventListener("change", (e) => {
+    settings.renderDetail = e.target.value;
+    saveSettings(settings);
+    applyRenderDetail();
+  });
   for (const [id, k] of [["set-ao", "ao"], ["set-shadows", "shadows"], ["set-labels", "labels"], ["set-stats", "stats"]]) {
     $(id).addEventListener("change", (e) => { settings[k] = e.target.checked; applySettings(); });
   }
   applySettings();
 
   $("map-toggle").addEventListener("click", toggleMap);
+  $("hud-map").addEventListener("click", toggleMap);
   function toggleMap() {
     const big = $("map-card").classList.toggle("expanded");
+    $("hud-map").setAttribute("aria-pressed", String(big));
+    $("map-toggle").setAttribute("aria-label", big ? "Collapse floor plan" : "Expand floor plan");
     minimap.resize(big ? Math.min(window.innerWidth - 80, window.innerHeight - 140) : mapSize());
   }
 
@@ -1313,7 +1429,7 @@ async function main() {
       if (e.key === "Escape") { editor.selected ? editor.select(null) : setEdit3d(false); }
       return;
     }
-    if (e.key === "/") { e.preventDefault(); setDrawer(true); show(guide.active ? view : "list"); search.focus(); }
+    if (e.key === "/") { e.preventDefault(); findPlaces(); }
     else if (e.code === "KeyV") setViewMode(viewMode === "orbit" ? "walk" : "orbit");
     else if (e.code === "KeyE" && isMesh) { e.stopImmediatePropagation(); setEdit3d(true); }   // E isn't also "turn"
     else if (e.code === "KeyF" && viewMode === "walk") setFly(controls.mode !== "fly");
@@ -1334,6 +1450,7 @@ async function main() {
   window.addEventListener("resize", () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    if (standalone) applyRenderDetail();
     renderer.setSize(window.innerWidth, window.innerHeight);
     composer?.setSize(window.innerWidth, window.innerHeight);
     labels.setSize(window.innerWidth, window.innerHeight);
@@ -1418,10 +1535,11 @@ async function main() {
     const renderKey = camera.matrixWorld.elements.map(v => v.toFixed(5)).join(",") + camera.aspect + camera.fov + window.innerWidth + "x" + window.innerHeight;
     // A static photographic scene needs new GPU work only after camera/LoD
     // changes. Avoid occupying a weak client continuously while judges read.
-    if (remote || !splat || root || physics || localDirty || renderKey !== lastRenderKey) {
+    if (remote || !splat || root || physics || !firstLocalFrame || localDirty || renderKey !== lastRenderKey) {
       localDirty = false;
       lastRenderKey = renderKey;
       if (composer) composer.render(dt); else renderer.render(scene, camera);
+      if (spark?.activeSplats > 0) firstLocalFrame = true;
     }
     if (showLabels()) labels.render(scene, camera);
     frames++;
@@ -1487,13 +1605,14 @@ async function main() {
       }
     }
   }
+  clearInterval(loadingClock);
   setLoading(1, "Ready");
   $("loading").classList.add("done");
   if (manifest.quality?.warnings?.length) toast(`⚠️ ${manifest.quality.warnings[0]}`, 10000);
 
   const deep = params.get("poi") && store.get(params.get("poi"));
   if (deep) {
-    openPlace(deep, { fly: params.get("nav") !== "1" });
+    openPlace(deep, { fly: !standalone && params.get("nav") !== "1" });
     if (params.get("nav") === "1") startRoute(deep);
   }
   window.parallax = { controls, orbit, guide, grid, store, layer, openPlace, camera, editor: () => editor, setViewMode, physics: () => physics };
@@ -1549,7 +1668,11 @@ function topName(o) {
 }
 
 main().catch((err) => {
+  clearInterval(loadingClock);
   console.error(err);
   window.parent.postMessage({ type: "parallax-renderer", mode: "local", state: "failed" }, location.origin);
   setLoading(1, `Couldn’t load this space: ${err.message}`);
+  $("load-actions").hidden = false;
+  $("load-retry").hidden = false;
+  $("load-retry").onclick = () => location.reload();
 });

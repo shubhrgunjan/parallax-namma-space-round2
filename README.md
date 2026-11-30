@@ -71,3 +71,24 @@ npm test
 - [OpenCV](https://github.com/opencv/opencv) for image processing, Apache-2.0.
 - [Three.js](https://github.com/mrdoob/three.js), [Spark](https://github.com/sparkjsdev/spark), [Next.js](https://github.com/vercel/next.js), [React](https://github.com/facebook/react), [FastAPI](https://github.com/fastapi/fastapi), and [shadcn/ui](https://github.com/shadcn-ui/ui) for rendering and application code, MIT.
 - [Pillow](https://github.com/python-pillow/Pillow) for previews, HPND. See the dependency manifests and installed packages for transitive notices.
+
+## PAIR Lab viewer
+
+The production [PAIR Lab walkthrough](https://parallax-showcase-three.vercel.app/spaces/pair-lab-high-quality-walkthrough-db31)
+serves its full-detail SPZ, navigation grid, POI list and original-capture object
+references from the same static web origin. The scene manifest sets
+`standalone: true`, so the viewer renders locally without contacting the GPU
+worker or API. The loading screen distinguishes the file transfer from
+scene preparation and first-frame drawing.
+
+The published scene uses source-camera reconstruction, a short motion-masked
+refinement and visibility-aware cleanup. Capture-based object tags keep separate
+visual anchors and walkable approach points. `Find objects` exposes the tags
+and reference crops. Directions use the occupancy grid and end at the
+approach point. The grid and distances are inferred in reconstruction units.
+
+To host another scene with the same viewer, build `web/dist`, serve it from
+the site root, write the scene files under `scenes/<id>/` and route
+`/spaces/<id>` to `/spaces/_`. In `scene.json`, use relative asset URLs and set
+`standalone: true`. A POI can include `position: [x,y,z]`, `approach: [x,z]`
+and `photo` pointing to a capture crop relative to the scene manifest.

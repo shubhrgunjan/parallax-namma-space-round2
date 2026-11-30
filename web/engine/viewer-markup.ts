@@ -10,6 +10,14 @@ export const markup = `
     <div id="hud">
       <div class="hud-tl">
         <a class="hud-pill" id="hud-back" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Back</a>
+        <button class="hud-pill" id="hud-places" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+          Find objects
+        </button>
+        <button class="hud-pill" id="hud-map" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></svg>
+          Map
+        </button>
       </div>
       <div class="joy left" id="joy-move"><div class="ring"><div class="knob"></div></div></div>
       <div class="joy right" id="joy-cam"><div class="ring"><div class="knob"></div></div></div>
@@ -85,6 +93,9 @@ export const markup = `
       </div>
       <label class="pop-row"><span>Exposure</span><input type="range" id="set-exposure" min="0.5" max="1.8" step="0.02" /><output id="exposure-out"></output></label>
       <h4>Quality</h4>
+      <label class="pop-row" id="render-detail" hidden><span>Render detail</span>
+        <select id="set-render-detail"><option value="balanced">Balanced</option><option value="high">High</option></select>
+      </label>
       <label class="pop-row check"><input type="checkbox" id="set-ao" /><span>Ambient occlusion</span></label>
       <label class="pop-row check"><input type="checkbox" id="set-shadows" /><span>Shadows</span></label>
       <h4>Show</h4>
@@ -164,6 +175,10 @@ export const markup = `
             <span class="cat" id="place-cat"></span>
             <h2 id="place-name"></h2>
             <p id="place-desc"></p>
+            <figure id="place-reference" class="place-reference" hidden>
+              <img id="place-photo" alt="" decoding="async" />
+              <figcaption>Original capture</figcaption>
+            </figure>
             <p class="place-dist" id="place-dist"></p>
           </div>
           <div class="place-actions">
@@ -299,7 +314,11 @@ export const markup = `
       <div class="loading-inner">
         <div class="ld-brand"><span class="tb-logo"><svg viewBox="0 0 24 24"><path d="M5 18L12 6l7 12z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg></span>Parallax</div>
         <div class="bar"><i id="load-bar" style="width:0"></i></div>
-        <span id="load-text">Loading space</span>
+        <span id="load-text" role="status">Loading space</span>
+        <small id="load-time" hidden></small>
+        <div class="load-actions" id="load-actions" hidden>
+          <button class="btn sm" id="load-retry" hidden>Retry</button>
+        </div>
       </div>
     </div>
 `;

@@ -130,7 +130,7 @@ export class Guide {
     if (!this.route) return false;
     if (this.controls.follow) { this.controls.stopFollow(); return false; }
     if (this.controls.mode !== "walk") this.controls.toggleMode();
-    this.#reroute();
+    if (!this.#reroute()) return false;
     this.ui.onReroute?.(this.route, this.steps);
     const p = this.controls.followPath(this.route.points);
     this.ui.onAutoWalk?.(true);
@@ -144,6 +144,7 @@ export class Guide {
     const route = this.grid.findPath({ x: p.x, z: p.z }, { x: this.dest.x, z: this.dest.z });
     if (!route) return false;
     this.route = route;
+    this.beacon.position.set(route.goal.x, 0, route.goal.z);
     this.steps = routeSteps(route.points, this.dest.name);
     this.#buildRibbon(route.points);
     this.lastReroute = performance.now();
@@ -233,7 +234,8 @@ export class Guide {
     else if (next && next.type !== "arrive") text = `In ${distanceLabel(toNext)}, ${next.text.toLowerCase()}`;
     else text = `${this.dest.name} is ${distanceLabel(remaining)} ahead`;
 
-    this.ui.onTick({ text, sub: `${distanceLabel(remaining)} · ${formatEta(remaining)}`, relAngle: rel, stepIndex, remaining });
+    const sub = distanceLabel(remaining) + (this.ui.showEta === false ? "" : ` · ${formatEta(remaining)}`);
+    this.ui.onTick({ text, sub, relAngle: rel, stepIndex, remaining });
   }
 
   #distanceToVertex(prog, vertex) {

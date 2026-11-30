@@ -132,6 +132,7 @@ export class PoiLayer {
   }
 
   labelHeight(poi) {
+    if (poi.photo) return Math.max(0.3, poi.position[1] + 0.18);
     return poi.category === "room" ? 2.15 : Math.max(1.2, (poi.position[1] || 0) + 0.6);
   }
 
@@ -142,7 +143,7 @@ export class PoiLayer {
     const top = this.labelHeight(poi);
     group.position.set(x, 0, z);
 
-    if (poi.category !== "room") {
+    if (poi.category !== "room" && !poi.photo) {
       const stem = new THREE.Mesh(
         new THREE.CylinderGeometry(0.008, 0.008, top - 0.1, 6),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, depthTest: false }),
@@ -157,12 +158,16 @@ export class PoiLayer {
     dot.position.y = top - 0.1;
     group.add(dot);
 
-    const el = document.createElement("div");
-    el.className = `poi-label ${poi.category}`;
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = `poi-label ${poi.category}${poi.photo ? " identified" : ""}`;
+    el.setAttribute("aria-label", poi.name);
     el.style.setProperty("--c", color);
     const glyph = document.createElement("i");
     glyph.textContent = CATEGORY_GLYPH[poi.category] ?? "●";
-    el.append(glyph, document.createTextNode(poi.name));
+    const name = document.createElement("span");
+    name.textContent = poi.name;
+    el.append(glyph, name);
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
     el.addEventListener("click", (e) => { e.stopPropagation(); this.onSelect(poi); });
     const label = new CSS2DObject(el);
@@ -215,10 +220,10 @@ export class PoiLayer {
     // labels/dots near the ray take priority (they are drawn on top of everything)
     let best = null, bestD = 0.35;
     for (const { poi } of this.entries.values()) {
-      const p = new THREE.Vector3(poi.position[0], this.labelHeight(poi) - 0.1, poi.position[2]);
-      const d = raycaster.ray.distanceToPoint(p);
+      const p = new THREE.Vector3(poi.position[0], poi.photo ? poi.position[1] : this.labelHeight(poi) - 0.1, poi.position[2]);
       const along = p.clone().sub(raycaster.ray.origin).dot(raycaster.ray.direction);
-      if (along > 0 && d < bestD * Math.max(1, along / 6)) { best = poi; bestD = d; }
+      const d = raycaster.ray.distanceToPoint(p) / Math.max(1, along / 6);
+      if (along > 0 && d < bestD) { best = poi; bestD = d; }
     }
     if (best) return { poi: best, point: hit };
     if (!hit) return { poi: null, point: null };
@@ -268,6 +273,7 @@ export class PoiLayer {
         if (!visible && poi.zone?.type === "polygon") visible = pointInPolygon(cx, cz, poi.zone.points);
       }
       label.element.classList.toggle("faded", !visible);
+      label.element.tabIndex = visible ? 0 : -1;
     }
   }
 
