@@ -72,12 +72,18 @@ function startLoadingClock() {
     elapsed.textContent = `${Math.floor((performance.now() - started) / 1000)} seconds elapsed`;
   }, 1000);
 }
-function withLoadDeadline(promise, milliseconds, message) {
+function loadWatchdog() {
   let timer;
-  const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), milliseconds);
-  });
-  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+  let rejectDeadline;
+  const deadline = new Promise((_, reject) => { rejectDeadline = reject; });
+  return {
+    deadline,
+    arm(milliseconds, message) {
+      clearTimeout(timer);
+      timer = setTimeout(() => rejectDeadline(new Error(message)), milliseconds);
+    },
+    clear() { clearTimeout(timer); },
+  };
 }
 
 async function fetchJson(url) {
@@ -285,6 +291,12 @@ async function main() {
   if (standalone) {
     remote = false;
     startLoadingClock();
+    if (manifest.walkthroughPreview) {
+      const preview = $("load-preview");
+      preview.href = new URL(manifest.walkthroughPreview, baseUrl).href;
+      preview.hidden = false;
+      $("load-actions").hidden = false;
+    }
     document.body.classList.add("standalone-viewer");
     $("hud-places").hidden = false;
     $("hud-map").hidden = false;
@@ -361,6 +373,7 @@ async function main() {
   let splat = null, spark = null, stream = null, localReady = null, meshReady = null, composer = null, rig = null, ao = null;
   let localDirty = true, lastRenderKey = "", safetyFallback = false;
   let firstLocalFrame = !standalone;
+  const highRenderDetail = () => (settings.renderDetail ?? (isPhone() ? "balanced" : "high")) === "high";
   // published models are meshopt + WebP compressed (scripts/export_static.py: ~7x smaller, 61 -> 8 MB for a home)
   const loadGlb = (prepare) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL(manifest.mesh, baseUrl).href, (e) => {
     if (e.total) setLoading(0.1 + 0.85 * (e.loaded / e.total), `Loading the 3D scene · ${(e.loaded / 1e6).toFixed(1)} MB`);
@@ -455,21 +468,28 @@ async function main() {
     scene.add(spark);
     if (standalone) {
       $("render-detail").hidden = false;
-      $("set-render-detail").value = settings.renderDetail === "high" ? "high" : "balanced";
+      $("set-render-detail").value = highRenderDetail() ? "high" : "balanced";
       applyRenderDetail();
     }
     const bytes = manifest.fallbackEncoding?.bytes;
     const formatMB = (amount) => `${(amount / 1e6).toFixed(1)} MB`;
     setLoading(0, bytes ? `Downloading the 3D model · 0 / ${formatMB(bytes)}` : "Downloading the 3D model");
     let reportingDownload = true;
+    let receivedBytes = 0;
+    const watchdog = standalone ? loadWatchdog() : null;
+    const watchDownload = () => watchdog?.arm(45_000, "The model download stopped receiving data");
+    watchDownload();
     splat = new SplatMesh({
       url: new URL(manifest.splat, baseUrl).href,
       lod: true,
       onProgress: (e) => {
-        if (!reportingDownload) return;
+        if (!reportingDownload || e.loaded <= receivedBytes) return;
+        receivedBytes = e.loaded;
+        watchDownload();
         const total = e.total || bytes;
         if (!total) return;
         if (e.loaded >= total) {
+          watchdog?.arm(120_000, "Your device could not prepare the model in time");
           setLoading(null, "Download complete. Preparing the model on your device.");
         } else {
           setLoading(e.loaded / total, `Downloading the 3D model · ${formatMB(e.loaded)} / ${formatMB(total)}`);
@@ -482,9 +502,10 @@ async function main() {
     }
     scene.add(splat);
     try {
-      if (standalone) await withLoadDeadline(splat.initialized, 120_000, "The 3D model did not finish loading");
+      if (watchdog) await Promise.race([splat.initialized, watchdog.deadline]);
       else await splat.initialized;
       reportingDownload = false;
+      watchdog?.clear();
       if (standalone) {
         setLoading(null, "Drawing the first 3D frame on your device.");
         const deadline = performance.now() + 60_000;
@@ -496,6 +517,7 @@ async function main() {
       window.parent.postMessage({ type: "parallax-renderer", mode: "local", state: "ready" }, location.origin);
     } catch (error) {
       reportingDownload = false;
+      watchdog?.clear();
       window.parent.postMessage({ type: "parallax-renderer", mode: "local", state: "failed" }, location.origin);
       throw error;
     }
@@ -503,7 +525,7 @@ async function main() {
 
   function applyRenderDetail() {
     if (!spark) return;
-    const high = settings.renderDetail === "high";
+    const high = highRenderDetail();
     const cap = isPhone() ? (high ? 450_000 : 250_000) : (high ? 1_200_000 : 500_000);
     const width = high ? 1800 : 1120;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, high ? 1.4 : 1, width / window.innerWidth));

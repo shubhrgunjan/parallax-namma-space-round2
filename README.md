@@ -79,7 +79,11 @@ serves its full-detail SPZ, navigation grid, POI list and original-capture objec
 references from the same static web origin. The scene manifest sets
 `standalone: true`, so the viewer renders locally without contacting the GPU
 worker or API. The loading screen distinguishes the file transfer from
-scene preparation and first-frame drawing.
+scene preparation and first-frame drawing. The download watchdog resets when
+new bytes arrive. The viewer opens in High detail on desktop and Balanced on
+small screens, with the saved choice taking precedence. The PAIR Lab manifest
+uses `walkthroughPreview` to link to its static photo walkthrough during load
+and on error.
 
 The published scene uses source-camera reconstruction, a short motion-masked
 refinement and visibility-aware cleanup. Capture-based object tags keep separate

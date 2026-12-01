@@ -317,6 +317,7 @@ export const markup = `
         <span id="load-text" role="status">Loading space</span>
         <small id="load-time" hidden></small>
         <div class="load-actions" id="load-actions" hidden>
+          <a class="btn sm" id="load-preview" target="_blank" rel="noopener" hidden>Open photo walkthrough</a>
           <button class="btn sm" id="load-retry" hidden>Retry</button>
         </div>
       </div>
