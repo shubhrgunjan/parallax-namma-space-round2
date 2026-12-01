@@ -86,6 +86,24 @@ function loadWatchdog() {
   };
 }
 
+// A WebGL draw can report active splats yet leave only the clear colour.
+function hasVisibleSplatFrame(renderer) {
+  const gl = renderer.getContext();
+  const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
+  if (gl.isContextLost() || width < 4 || height < 4) return false;
+  const pixel = new Uint8Array(4);
+  let firstColour;
+  for (const y of [0.27, 0.5, 0.73]) {
+    for (const x of [0.25, 0.5, 0.75]) {
+      gl.readPixels(Math.floor(x * width), Math.floor(y * height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      const colour = pixel[0] * 65536 + pixel[1] * 256 + pixel[2];
+      if (firstColour === undefined) firstColour = colour;
+      else if (colour !== firstColour) return true;
+    }
+  }
+  return false;
+}
+
 async function fetchJson(url) {
   const r = await fetch(url, { cache: "no-cache" });
   if (!r.ok) throw new Error(`${r.status} ${r.statusText} — ${url}`);
@@ -295,6 +313,9 @@ async function main() {
       const preview = $("load-preview");
       preview.href = new URL(manifest.walkthroughPreview, baseUrl).href;
       preview.hidden = false;
+      const menuPreview = $("menu-preview");
+      menuPreview.href = preview.href;
+      menuPreview.hidden = false;
       $("load-actions").hidden = false;
     }
     document.body.classList.add("standalone-viewer");
@@ -372,7 +393,7 @@ async function main() {
   const camera = new THREE.PerspectiveCamera(manifest.fov || 60, window.innerWidth / window.innerHeight, manifest.nearPlane || 0.05, 400);
   let splat = null, spark = null, stream = null, localReady = null, meshReady = null, composer = null, rig = null, ao = null;
   let localDirty = true, lastRenderKey = "", safetyFallback = false;
-  let firstLocalFrame = !standalone;
+  let firstLocalFrame = !standalone, nextFrameCheck = 0;
   const highRenderDetail = () => (settings.renderDetail ?? (isPhone() ? "balanced" : "high")) === "high";
   // published models are meshopt + WebP compressed (scripts/export_static.py: ~7x smaller, 61 -> 8 MB for a home)
   const loadGlb = (prepare) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL(manifest.mesh, baseUrl).href, (e) => {
@@ -1561,7 +1582,10 @@ async function main() {
       localDirty = false;
       lastRenderKey = renderKey;
       if (composer) composer.render(dt); else renderer.render(scene, camera);
-      if (spark?.activeSplats > 0) firstLocalFrame = true;
+      if (!firstLocalFrame && spark?.activeSplats > 0 && t >= nextFrameCheck) {
+        nextFrameCheck = t + 0.5;
+        firstLocalFrame = !manifest.walkthroughPreview || hasVisibleSplatFrame(renderer);
+      }
     }
     if (showLabels()) labels.render(scene, camera);
     frames++;

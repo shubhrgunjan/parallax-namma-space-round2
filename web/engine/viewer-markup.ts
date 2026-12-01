@@ -102,6 +102,7 @@ export const markup = `
       <label class="pop-row check"><input type="checkbox" id="set-labels" /><span>Place labels</span></label>
       <label class="pop-row check"><input type="checkbox" id="set-stats" /><span>Frame rate</span></label>
       <p class="pop-note" id="settings-note" hidden></p>
+      <a class="btn sm" id="menu-preview" target="_blank" rel="noopener" hidden>Open photo walkthrough</a>
     </div>
 
     <!-- shortcuts popover -->
